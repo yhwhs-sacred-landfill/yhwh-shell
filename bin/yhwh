@@ -144,6 +144,10 @@ case "${1:-}" in
             export YHWH_LOGIN=1
             exec nsh
         fi
+        if [[ ${0##*/} == @ ]]; then
+            dialogue 'Respond to the request on standard input.'
+            exit
+        fi
         exec bash
         ;;
     --) shift; dialogue "$@" ;;

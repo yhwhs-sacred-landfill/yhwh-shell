@@ -12,6 +12,8 @@ yhwh remember sl "when I type sl, I usually mean ls"
 ~~~
 
 Put yhwh, nsh, lord and gen on PATH. Configure one agent through gen.
+Bare `yhwh` opens El in the current directory when `yhwh-el` is installed
+and a desktop is available.
 The interactive shell runs Bash first. After a failure, law tries to
 understand the command. Questions stay attached to the original failure
 until answered or cancelled with Ctrl+C or :cancel. ld.so runs an ordinary

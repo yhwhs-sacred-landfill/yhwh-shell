@@ -1,7 +1,8 @@
 #!/bin/bash
 
 usage() {
-    printf '%s\n' 'yhwh [--] REQUEST                 talk to YHWH' \
+    printf '%s\n' 'yhwh                              open El when available' \
+        'yhwh [--] REQUEST                 talk to YHWH' \
         'yhwh shell | -c COMMAND           enter nsh or run ordinary Bash' \
         'yhwh turn REQUEST                 one turn with optional context on stdin' \
         'yhwh relay                        send a prepared prompt from stdin' \
@@ -140,6 +141,11 @@ case "${1:-}" in
     turn) shift; turn "$@" ;;
     relay) shift; exec gen ask "${1:-medium}" ;;
     '')
+        if (($# == 0)) && [[ ${0##*/} == yhwh ]] &&
+            [[ $OSTYPE != linux* || -n ${DISPLAY:-}${WAYLAND_DISPLAY:-} ]] &&
+            command -v yhwh-el >/dev/null && yhwh-el; then
+            exit 0
+        fi
         if [[ -t 0 && -t 2 ]]; then
             export YHWH_LOGIN=1
             exec nsh

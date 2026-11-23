@@ -1,0 +1,151 @@
+#!/bin/bash
+
+usage() {
+    printf '%s\n' 'yhwh [--] REQUEST                 talk to YHWH' \
+        'yhwh shell | -c COMMAND           enter nsh or run ordinary Bash' \
+        'yhwh turn REQUEST                 one turn with optional context on stdin' \
+        'yhwh relay                        send a prepared prompt from stdin' \
+        'yhwh list | fetch | install       see gen help for operands' \
+        'yhwh save COMMAND FILE            install reviewed source into your prefix' \
+        'yhwh remember TERM MEANING        keep a definition in your prefix'
+}
+
+prefix=$HOME
+((EUID != 0)) || prefix=
+prefix=${YHWH_PREFIX:-$prefix}
+
+turn() {
+    local runner here program input reply status
+    here=$(dirname -- "$(readlink -f -- "$0")")
+    program=${YHWH_PROGRAM:-$here/../lib/yhwh/turn}
+    [[ -r $program ]] || program=$here/../lib/turn
+    [[ -r $program ]] || { printf '%s\n' 'yhwh: missing turn instructions' >&2; return 1; }
+    input=
+    if [[ ! -t 0 ]]; then input=$(cat) || return; fi
+    input=$(
+        printf '%s\n' "$input"
+        if [[ -r $prefix/etc/yhwh/words ]]; then
+            printf '\nConfirmed vocabulary (most recent definitions last):\n'
+            tail -c 16384 "$prefix/etc/yhwh/words"
+        fi
+        printf '\nAvailable commands:\n'
+        compgen -c | sort -u | head -c 8192
+        printf '\nEnterprise ports:\n'
+        gen list 2>/dev/null || :
+    )
+    for runner in law lawd lord lorde lordhavemercy lordylordydaddysforty; do
+        reply=$(NSH_PROGRAM=$program "$runner" -- "$*" <<< "$input")
+        status=$?
+        ((status == 0)) || return "$status"
+        [[ $reply == '@more' ]] && continue
+        printf '%s\n' "$reply"
+        return 0
+    done
+    printf '%s\n' '@fail' 'YHWH ran out of firmament. Try narrowing the request.'
+}
+
+save() (
+    set -e
+    name=$1
+    file=$2
+    if [[ ! $name =~ ^[a-zA-Z][a-zA-Z0-9_.-]*$ ]]; then
+        printf '%s\n' 'yhwh: use a command name without a path' >&2
+        exit 2
+    fi
+    install -d "$prefix/bin"
+    staged=$(mktemp "$prefix/bin/.yhwh.XXXXXXXX")
+    trap 'rm -f -- "$staged"' EXIT
+    if [[ $file == - ]]; then cat > "$staged"; else cat -- "$file" > "$staged"; fi
+    IFS= read -r first < "$staged" || first=
+    letters=${name//[^a-zA-Z]/}
+    if [[ $letters == ${letters^^} ]]; then
+        case "$first" in
+            '#!/bin/LD'|'#!/usr/bin/env LD') ;;
+            *) printf '%s\n' 'yhwh: uppercase commands need an LD shebang' >&2; exit 2 ;;
+        esac
+    else
+        case "$first" in
+            '#!/bin/sh'|'#!/usr/bin/env sh') /bin/sh -n "$staged" ;;
+            '#!/bin/bash'|'#!/usr/bin/env bash') bash -n "$staged" ;;
+            '#!'*LD*) printf '%s\n' 'yhwh: use an uppercase name for English source' >&2; exit 2 ;;
+            '#!'*) ;;
+            *) printf '%s\n' 'yhwh: the file needs a shebang' >&2; exit 2 ;;
+        esac
+    fi
+    chmod 755 "$staged"
+    ln -T -- "$staged" "$prefix/bin/$name"
+    printf '%s\n' "$prefix/bin/$name"
+)
+
+remember() (
+    set -e
+    name=$1
+    shift
+    if [[ -z $name || -z $* || $name == *[$'\t\n\r']* || $* == *[$'\t\n\r']* ]]; then
+        printf '%s\n' 'yhwh: give a term and a one-line meaning' >&2
+        exit 2
+    fi
+    umask 077
+    mkdir -p -- "$prefix/etc/yhwh"
+    printf '%s\t%s\n' "$name" "$*" >> "$prefix/etc/yhwh/words"
+)
+
+dialogue() {
+    local input request=$* reply context= count
+    if [[ ! -t 0 ]]; then
+        reply=$(turn "$request") || return
+        case "$reply" in
+            $'@ask\n'*) printf '%s\n' "${reply#*$'\n'}"; return 2 ;;
+            $'@fail\n'*) printf '%s\n' "${reply#*$'\n'}" >&2; return 1 ;;
+            *) printf '%s\n' "$reply"; return ;;
+        esac
+    fi
+    for ((count = 0; count <= 20; count++)); do
+        reply=$(turn "$request" <<< "$context") || return
+        case "$reply" in
+            $'@ask\n'*)
+                ((count < 20)) || break
+                printf '%s\n' "${reply#*$'\n'}" >&2
+                IFS= read -r -p 'yhwh> ' input || return 2
+                [[ $input != :cancel ]] || return 2
+                printf -v context '%s\nUser: %s\n%s\n' "$context" "$request" "$reply"
+                request=$input
+                ;;
+            $'@fail\n'*) printf '%s\n' "${reply#*$'\n'}" >&2; return 1 ;;
+            *) printf '%s\n' "$reply"; return ;;
+        esac
+    done
+    printf '%s\n' 'yhwh: twenty questions. Take it from the top.' >&2
+    return 2
+}
+
+case "${1:-}" in
+    -h|--help) usage ;;
+    -c|-lc) exec bash "$@" ;;
+    shell|-l)
+        [[ $1 != -l ]] || export YHWH_LOGIN=1
+        shift
+        exec nsh "$@"
+        ;;
+    list|fetch|install) exec gen "$@" ;;
+    save)
+        if (($# != 3)); then usage >&2; exit 2; fi
+        save "$2" "$3"
+        ;;
+    remember)
+        if (($# < 3)); then usage >&2; exit 2; fi
+        shift
+        remember "$@"
+        ;;
+    turn) shift; turn "$@" ;;
+    relay) shift; exec gen ask "${1:-medium}" ;;
+    '')
+        if [[ -t 0 && -t 2 ]]; then
+            export YHWH_LOGIN=1
+            exec nsh
+        fi
+        exec bash
+        ;;
+    --) shift; dialogue "$@" ;;
+    *) dialogue "$@" ;;
+esac

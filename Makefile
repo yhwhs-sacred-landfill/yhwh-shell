@@ -9,3 +9,7 @@ install:
 	install -m 644 lib/turn "$(LIBDIR)/turn"
 	ln -sfn yhwh "$(BINDIR)/@"
 	ln -sfn yhwh "$(BINDIR)/yhwh-unix"
+
+
+.PHONY: db
+db: ; @cat -- README.md
